@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Khata Ledger — Bank Statement Reader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --paper:#EFE9DC;
+    --paper-2:#E4DCC9;
+    --ink:#22201C;
+    --navy:#1F3A5F;
+    --navy-2:#16283F;
+    --stamp:#B33A3A;
+    --credit:#3E6B4F;
+    --line:#C7BEA8;
+    --muted:#7A7264;
+    --white:#FBF9F3;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'IBM Plex Sans', sans-serif;
+    min-height:100vh;
+    background-image:
+      linear-gradient(var(--paper) 0%, var(--paper) 100%),
+      repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(31,58,95,0.05) 28px);
+  }
+  .wrap{max-width:1040px; margin:0 auto; padding:28px 20px 80px;}
+
+  /* Header */
+  header{
+    display:flex; align-items:flex-end; justify-content:space-between;
+    border-bottom:3px double var(--navy);
+    padding-bottom:14px; margin-bottom:6px; flex-wrap:wrap; gap:10px;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{
+    width:46px; height:46px; border-radius:50%;
+    background:var(--navy); color:var(--white);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Roboto Slab', serif; font-weight:700; font-size:20px;
+    border:2px solid var(--ink);
+  }
+  h1{
+    font-family:'Roboto Slab', serif; font-weight:700;
+    font-size:28px; margin:0; letter-spacing:0.2px;
+  }
+  .tagline{font-size:12.5px; color:var(--muted); margin-top:2px;}
+  .serial{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; color:var(--muted);
+    text-align:right;
+  }
+  .serial b{color:var(--navy);}
+
+  /* Upload */
+  .upload-card{
+    margin-top:26px;
+    border:2px solid var(--ink);
+    background:var(--white);
+    box-shadow:6px 6px 0 rgba(31,58,95,0.15);
+    padding:0;
+    position:relative;
+    overflow:hidden;
+  }
+  .upload-card .cover-band{
+    background:var(--navy); color:var(--white);
+    padding:10px 18px; font-family:'Roboto Slab',serif; font-size:14px;
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  .cover-band span.tag{
+    font-family:'IBM Plex Mono',monospace; font-size:10px;
+    border:1px solid rgba(255,255,255,0.5); padding:2px 6px; border-radius:2px;
+    letter-spacing:0.5px;
+  }
+  .dropzone{
+    padding:34px 20px; text-align:center; cursor:pointer;
+    border:2px dashed var(--line); margin:18px; transition:background .15s;
+  }
+  .dropzone:hover, .dropzone.drag{background:rgba(31,58,95,0.05); border-color:var(--navy);}
+  .dropzone .icon{font-size:30px; margin-bottom:6px;}
+  .dropzone .primary{font-weight:600; font-size:15px;}
+  .dropzone .secondary{font-size:12px; color:var(--muted); margin-top:4px;}
+  input[type=file]{display:none;}
+  .privacy-note{
+    font-size:11.5px; color:var(--muted); padding:0 20px 16px; text-align:center;
+    font-family:'IBM Plex Mono', monospace;
+  }
+  .privacy-note b{color:var(--credit);}
+
+  .status{
+    margin:14px 2px; font-size:13px; color:var(--navy); font-weight:500;
+    display:none; align-items:center; gap:8px;
+  }
+  .status.show{display:flex;}
+  .spinner{
+    width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--navy);
+    border-radius:50%; animation:spin 0.8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  /* Summary stamps */
+  .summary{
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(160px,1fr));
+    gap:16px; margin:28px 0 8px; display:none;
+  }
+  .summary.show{display:grid;}
+  .stamp-card{
+    border:2px solid var(--ink); background:var(--white);
+    padding:14px 16px; position:relative;
+  }
+  .stamp-card .label{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px;}
+  .stamp-card .value{
+    font-family:'IBM Plex Mono', monospace; font-size:22px; font-weight:600; margin-top:4px;
+  }
+  .stamp-card.credit .value{color:var(--credit);}
+  .stamp-card.debit .value{color:var(--stamp);}
+  .stamp-card.net .value{color:var(--navy);}
+  .stamp-badge{
+    position:absolute; top:10px; right:10px;
+    border:2px solid var(--stamp); color:var(--stamp);
+    border-radius:50%; width:30px; height:30px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:10px; font-weight:700; transform:rotate(-14deg);
+    opacity:0.85;
+  }
+
+  /* Category breakdown */
+  .cat-panel{display:none; margin:22px 0;}
+  .cat-panel.show{display:block;}
+  .cat-panel h3{font-family:'Roboto Slab',serif; font-size:15px; margin:0 0 10px;}
+  .cat-row{display:flex; align-items:center; gap:10px; margin-bottom:7px; font-size:12.5px;}
+  .cat-row .cname{width:130px; flex-shrink:0; color:var(--ink);}
+  .cat-bar-bg{flex:1; background:var(--paper-2); height:9px; border:1px solid var(--line);}
+  .cat-bar{height:100%; background:var(--navy);}
+  .cat-row .camt{font-family:'IBM Plex Mono',monospace; width:100px; text-align:right; flex-shrink:0;}
+
+  /* Table */
+  .ledger{display:none; margin-top:24px;}
+  .ledger.show{display:block;}
+  .ledger-head{
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:10px; flex-wrap:wrap; gap:10px;
+  }
+  .ledger-head h3{font-family:'Roboto Slab',serif; font-size:16px; margin:0;}
+  .actions{display:flex; gap:8px;}
+  .btn{
+    font-family:'IBM Plex Mono',monospace; font-size:11.5px;
+    border:1.5px solid var(--navy); background:var(--white); color:var(--navy);
+    padding:7px 12px; cursor:pointer; letter-spacing:0.3px;
+  }
+  .btn:hover{background:var(--navy); color:var(--white);}
+  .btn.primary{background:var(--navy); color:var(--white);}
+  .btn.primary:hover{background:var(--navy-2);}
+
+  table{width:100%; border-collapse:collapse; background:var(--white); font-size:12.5px;}
+  thead th{
+    text-align:left; padding:9px 10px; background:var(--navy); color:var(--white);
+    font-weight:500; font-family:'IBM Plex Mono',monospace; font-size:10.5px;
+    text-transform:uppercase; letter-spacing:0.4px; position:sticky; top:0;
+  }
+  tbody td{padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:middle;}
+  tbody tr:nth-child(even){background:rgba(31,58,95,0.03);}
+  td.amt{font-family:'IBM Plex Mono',monospace; text-align:right; white-space:nowrap;}
+  td.debit{color:var(--stamp);}
+  td.credit{color:var(--credit);}
+  td.narr{max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  select.cat-select{
+    font-family:'IBM Plex Sans',sans-serif; font-size:11.5px; border:1px solid var(--line);
+    background:var(--paper); padding:3px 5px; color:var(--ink);
+  }
+  .table-scroll{max-height:520px; overflow:auto; border:2px solid var(--ink);}
+
+  .empty-hint{font-size:12px; color:var(--muted); margin-top:6px;}
+  footer{margin-top:50px; text-align:center; font-size:11px; color:var(--muted); font-family:'IBM Plex Mono',monospace;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark">₹</div>
+      <div>
+        <h1>Khata Ledger</h1>
+        <div class="tagline">Turn any bank statement into a clean, categorised sheet — right in your browser</div>
+      </div>
+    </div>
+    <div class="serial">FORM NO. <b>KL-01</b><br>PROCESSED LOCALLY · NO UPLOAD</div>
+  </header>
+
+  <div class="upload-card">
+    <div class="cover-band">
+      <span>PASSBOOK INTAKE</span>
+      <span class="tag">PDF · CSV</span>
+    </div>
+    <div class="dropzone" id="dropzone">
+      <div class="icon">📄</div>
+      <div class="primary">Drop your statement here, or click to choose a file</div>
+      <div class="secondary">Accepts bank-issued PDF statements or CSV/XLSX exports</div>
+      <input type="file" id="fileInput" accept=".pdf,.csv,.txt">
+    </div>
+    <div class="privacy-note">Everything runs <b>on this device</b> — your statement is never sent to a server.</div>
+  </div>
+
+  <div class="status" id="status"><div class="spinner"></div><span id="statusText">Reading file…</span></div>
+
+  <div class="summary" id="summary">
+    <div class="stamp-card credit">
+      <div class="stamp-badge">IN</div>
+      <div class="label">Total Credit</div>
+      <div class="value" id="totalCredit">₹0</div>
+    </div>
+    <div class="stamp-card debit">
+      <div class="stamp-badge">OUT</div>
+      <div class="label">Total Debit</div>
+      <div class="value" id="totalDebit">₹0</div>
+    </div>
+    <div class="stamp-card net">
+      <div class="stamp-badge">NET</div>
+      <div class="label">Net Movement</div>
+      <div class="value" id="netMove">₹0</div>
+    </div>
+    <div class="stamp-card">
+      <div class="stamp-badge" style="border-color:var(--navy); color:var(--navy);">#</div>
+      <div class="label">Transactions</div>
+      <div class="value" id="txnCount">0</div>
+    </div>
+  </div>
+
+  <div class="cat-panel" id="catPanel">
+    <h3>Where the money went</h3>
+    <div id="catRows"></div>
+  </div>
+
+  <div class="ledger" id="ledger">
+    <div class="ledger-head">
+      <h3>Transaction Ledger</h3>
+      <div class="actions">
+        <button class="btn" id="exportCsv">↓ CSV</button>
+        <button class="btn primary" id="exportXlsx">↓ Excel</button>
+      </div>
+    </div>
+    <div class="empty-hint">Category wrong? Click any dropdown in the table to fix it — totals update automatically.</div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Narration</th><th>Category</th><th>Debit</th><th>Credit</th><th>Balance</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>KHATA LEDGER — A LOCAL-FIRST STATEMENT READER · BUILT FOR PERSONAL USE</footer>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const CATEGORIES = ['Salary','UPI/Transfer','ATM Withdrawal','Rent','GST/Tax','Interest','Shopping','Food & Dining','Utilities','Fuel','Investment','Loan/EMI','Refund','Other'];
+
+const KEYWORD_MAP = [
+  [/salary|sal cr|payroll/i, 'Salary'],
+  [/upi\/|upi-|@ok|@ybl|@paytm|@apl|gpay|phonepe|bhim/i, 'UPI/Transfer'],
+  [/atm|cash wdl|cash withdrawal/i, 'ATM Withdrawal'],
+  [/rent/i, 'Rent'],
+  [/gst|tds|income tax|tax paid/i, 'GST/Tax'],
+  [/interest|int\.pd|int credit/i, 'Interest'],
+  [/amazon|flipkart|myntra|swiggy|zomato|shop/i, 'Shopping'],
+  [/restaurant|food|swiggy|zomato|dine/i, 'Food & Dining'],
+  [/electricity|water bill|recharge|broadband|dth|mobile bill/i, 'Utilities'],
+  [/petrol|fuel|diesel|hpcl|iocl|bharat petroleum/i, 'Fuel'],
+  [/mutual fund|sip|zerodha|groww|upstox|nse|bse|stock/i, 'Investment'],
+  [/emi|loan/i, 'Loan/EMI'],
+  [/refund|reversal/i, 'Refund'],
+];
+
+function categorize(narration){
+  for(const [re, cat] of KEYWORD_MAP){ if(re.test(narration)) return cat; }
+  return 'Other';
+}
+
+function toNumber(str){
+  if(!str) return NaN;
+  return parseFloat(str.replace(/,/g,'').replace(/[^\d.\-]/g,''));
+}
+
+function fmtMoney(n){
+  const sign = n < 0 ? '-' : '';
+  n = Math.abs(n);
+  return sign + '₹' + n.toLocaleString('en-IN', {maximumFractionDigits:2});
+}
+
+let transactions = []; // {date, narration, debit, credit, balance, category}
+
+/* ---------- PDF PARSING ---------- */
+async function parsePDF(file){
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+  let lines = [];
+  for(let p = 1; p <= pdf.numPages; p++){
+    setStatus(`Reading page ${p} of ${pdf.numPages}…`);
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    // group items by approximate y position into lines
+    const rows = {};
+    content.items.forEach(item => {
+      const y = Math.round(item.transform[5]);
+      if(!rows[y]) rows[y] = [];
+      rows[y].push({x: item.transform[4], str: item.str});
+    });
+    const ys = Object.keys(rows).map(Number).sort((a,b)=>b-a);
+    ys.forEach(y => {
+      const rowItems = rows[y].sort((a,b)=>a.x-b.x);
+      const line = rowItems.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+      if(line) lines.push(line);
+    });
+  }
+  return linesToTransactions(lines);
+}
+
+const DATE_RE = /^(\d{1,2}[\/\-.\]\d{1,2}[\/\-.\]\d{2,4})/;
+const MONEY_RE = /-?\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?/g;
+
+function linesToTransactions(lines){
+  const out = [];
+  let prevBalance = null;
+  for(let raw of lines){
+    const m = raw.match(DATE_RE);
+    if(!m) continue;
+    const date = m[1];
+    let rest = raw.slice(m[0].length).trim();
+    const numMatches = rest.match(MONEY_RE);
+    if(!numMatches || numMatches.length === 0) continue;
+    // strip trailing numbers to get narration
+    let narration = rest;
+    numMatches.forEach(n => { narration = narration.replace(n, ''); });
+    narration = narration.replace(/\s{2,}/g,' ').trim();
+    if(narration.length < 2) continue;
+
+    const nums = numMatches.map(toNumber).filter(n => !isNaN(n));
+    if(nums.length === 0) continue;
+
+    let debit = 0, credit = 0, balance = null;
+    if(nums.length >= 3){
+      // debit, credit, balance (some banks: only one of debit/credit non-zero)
+      debit = nums[nums.length-3];
+      credit = nums[nums.length-2];
+      balance = nums[nums.length-1];
+    } else if(nums.length === 2){
+      // amount, balance — infer direction from balance delta or Dr/Cr marker
+      const amount = nums[0];
+      balance = nums[1];
+      if(/\bdr\b/i.test(rest)) debit = amount;
+      else if(/\bcr\b/i.test(rest)) credit = amount;
+      else if(prevBalance !== null){
+        if(balance >= prevBalance) credit = amount; else debit = amount;
+      } else credit = amount;
+    } else {
+      // only one number — treat as amount, guess by keyword
+      const amount = nums[0];
+      if(/\bdr\b|debit/i.test(rest)) debit = amount; else credit = amount;
+    }
+    if(balance !== null) prevBalance = balance;
+
+    out.push({
+      date, narration, debit: debit||0, credit: credit||0,
+      balance: balance===null ? '' : balance,
+      category: categorize(narration)
+    });
+  }
+  return out;
+}
+
+/* ---------- CSV PARSING ---------- */
+function parseCSV(text){
+  const rows = text.split(/\r?\n/).filter(r=>r.trim().length);
+  if(rows.length < 2) return [];
+  const splitRow = r => r.split(',').map(c=>c.replace(/^"|"$/g,'').trim());
+  const header = splitRow(rows[0]).map(h=>h.toLowerCase());
+  const find = (...keys) => header.findIndex(h => keys.some(k=>h.includes(k)));
+  const iDate = find('date');
+  const iNarr = find('narration','description','particulars','details');
+  const iDebit = find('debit','withdrawal');
+  const iCredit = find('credit','deposit');
+  const iBalance = find('balance');
+  const iAmount = find('amount');
+
+  const out = [];
+  for(let r = 1; r < rows.length; r++){
+    const c = splitRow(rows[r]);
+    if(c.length < 2) continue;
+    const date = iDate>=0 ? c[iDate] : '';
+    const narration = iNarr>=0 ? c[iNarr] : c.slice(1,-1).join(' ');
+    let debit = iDebit>=0 ? toNumber(c[iDebit])||0 : 0;
+    let credit = iCredit>=0 ? toNumber(c[iCredit])||0 : 0;
+    if(iDebit<0 && iCredit<0 && iAmount>=0){
+      const amt = toNumber(c[iAmount])||0;
+      if(amt < 0) debit = Math.abs(amt); else credit = amt;
+    }
+    const balance = iBalance>=0 ? c[iBalance] : '';
+    if(!date && !narration) continue;
+    out.push({date, narration, debit, credit, balance, category: categorize(narration)});
+  }
+  return out;
+}
+
+/* ---------- UI WIRING ---------- */
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const statusEl = document.getElementById('status');
+const statusText = document.getElementById('statusText');
+
+dropzone.addEventListener('click', ()=>fileInput.click());
+dropzone.addEventListener('dragover', e=>{e.preventDefault(); dropzone.classList.add('drag');});
+dropzone.addEventListener('dragleave', ()=>dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', e=>{
+  e.preventDefault(); dropzone.classList.remove('drag');
+  if(e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e=>{
+  if(e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function setStatus(msg){
+  statusEl.classList.add('show');
+  statusText.textContent = msg;
+}
+function hideStatus(){ statusEl.classList.remove('show'); }
+
+async function handleFile(file){
+  transactions = [];
+  setStatus('Reading file…');
+  try{
+    if(file.name.toLowerCase().endsWith('.pdf')){
+      transactions = await parsePDF(file);
+    } else {
+      const text = await file.text();
+      transactions = parseCSV(text);
+    }
+  }catch(err){
+    console.error(err);
+    setStatus('Could not read that file — try a text-based PDF or CSV export.');
+    setTimeout(hideStatus, 3500);
+    return;
+  }
+  hideStatus();
+  if(transactions.length === 0){
+    setStatus('No transactions detected. If this is a scanned/image PDF, try a CSV export instead.');
+    setTimeout(hideStatus, 4500);
+    return;
+  }
+  render();
+}
+
+function render(){
+  document.getElementById('summary').classList.add('show');
+  document.getElementById('catPanel').classList.add('show');
+  document.getElementById('ledger').classList.add('show');
+
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  transactions.forEach((t, idx)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${t.date}</td>
+      <td class="narr" title="${escapeHtml(t.narration)}">${escapeHtml(t.narration)}</td>
+      <td></td>
+      <td class="amt debit">${t.debit ? fmtMoney(t.debit) : ''}</td>
+      <td class="amt credit">${t.credit ? fmtMoney(t.credit) : ''}</td>
+      <td class="amt">${t.balance !== '' ? fmtMoney(t.balance) : ''}</td>
+    `;
+    const catCell = tr.children[2];
+    const sel = document.createElement('select');
+    sel.className = 'cat-select';
+    CATEGORIES.forEach(c=>{
+      const opt = document.createElement('option');
+      opt.value = c; opt.textContent = c;
+      if(c === t.category) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener('change', e=>{ transactions[idx].category = e.target.value; updateSummary(); });
+    catCell.appendChild(sel);
+    tbody.appendChild(tr);
+  });
+
+  updateSummary();
+}
+
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function updateSummary(){
+  let totalCredit = 0, totalDebit = 0;
+  const catTotals = {};
+  transactions.forEach(t=>{
+    totalCredit += t.credit || 0;
+    totalDebit += t.debit || 0;
+    const amt = (t.debit||0) + (t.credit||0);
+    catTotals[t.category] = (catTotals[t.category]||0) + amt;
+  });
+  document.getElementById('totalCredit').textContent = fmtMoney(totalCredit);
+  document.getElementById('totalDebit').textContent = fmtMoney(totalDebit);
+  document.getElementById('netMove').textContent = fmtMoney(totalCredit - totalDebit);
+  document.getElementById('txnCount').textContent = transactions.length;
+
+  const catRows = document.getElementById('catRows');
+  catRows.innerHTML = '';
+  const maxCat = Math.max(...Object.values(catTotals), 1);
+  Object.entries(catTotals).sort((a,b)=>b[1]-a[1]).forEach(([cat, amt])=>{
+    const row = document.createElement('div');
+    row.className = 'cat-row';
+    row.innerHTML = `
+      <div class="cname">${cat}</div>
+      <div class="cat-bar-bg"><div class="cat-bar" style="width:${(amt/maxCat*100).toFixed(1)}%"></div></div>
+      <div class="camt">${fmtMoney(amt)}</div>
+    `;
+    catRows.appendChild(row);
+  });
+}
+
+/* ---------- EXPORTS ---------- */
+document.getElementById('exportCsv').addEventListener('click', ()=>{
+  const header = ['Date','Narration','Category','Debit','Credit','Balance'];
+  const rows = transactions.map(t=>[t.date, t.narration.replace(/"/g,"'"), t.category, t.debit||'', t.credit||'', t.balance]);
+  let csv = header.join(',') + '\n' + rows.map(r=>r.map(c=>`"${c}"`).join(',')).join('\n');
+  downloadBlob(csv, 'khata-ledger.csv', 'text/csv');
+});
+
+document.getElementById('exportXlsx').addEventListener('click', ()=>{
+  const header = ['Date','Narration','Category','Debit','Credit','Balance'];
+  const rows = transactions.map(t=>[t.date, t.narration, t.category, t.debit||'', t.credit||'', t.balance]);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  ws['!cols'] = [{wch:12},{wch:40},{wch:16},{wch:12},{wch:12},{wch:14}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Transactions');
+  XLSX.writeFile(wb, 'khata-ledger.xlsx');
+});
+
+function downloadBlob(content, filename, mime){
+  const blob = new Blob([content], {type: mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
